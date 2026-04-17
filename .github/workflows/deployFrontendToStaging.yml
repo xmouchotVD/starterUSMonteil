@@ -1,0 +1,48 @@
+name: Deploy Frontend to Staging
+
+on:
+  push:
+    branches:
+      - staging
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version à déployer (ex: v1.2.0) — laisse vide pour utiliser le HEAD'
+        required: false
+        default: ''
+
+jobs:
+  deploy:
+    name: Deploy Frontend (Staging)
+    runs-on: ubuntu-latest
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.version != '' && github.event.inputs.version || github.ref }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: 'app/package-lock.json'
+
+      - name: Build
+        run: |
+          npm install
+          export VITE_APP_VERSION=${{ github.event.inputs.version != '' && github.event.inputs.version || github.ref_name }}
+          export VITE_API_BASE_URL=${{ secrets.STAGING_API_URL }}
+          npm run build
+        working-directory: ./app
+
+      - name: Copy Files via SCP
+        uses: appleboy/scp-action@master
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: "app/dist/*"
+          target: "${{ secrets.STAGING_APP_PATH }}/app"
+          strip_components: 2
